@@ -1,0 +1,176 @@
+[project]
+name = "megatron"
+repo = "NVIDIA/Megatron-LM"
+
+[pipeline]
+prompt_dir = "tasks"
+supplementary_root = "tasks"
+golden_root = "results/megatron/golden"
+result_namespace = "results/megatron"
+test_matrix = ""
+
+[docker]
+# Megatron's build (NGC pull → thin L1 toolchain image) can't be expressed as a
+# single `docker build` invocation, so we dispatch to the dedicated Python
+# builder. build_image.sh sees this field and forwards --repo/--pr to the
+# command; the command prints the L1 image tag as its last stdout line (that's
+# what --quiet mode guarantees). The per-PR "leaf" image is gone — everything
+# above L1 now lives in the L2 venv described by --emit-env-plan (see
+# [inference] below).
+builder = "python3 src/build/build_megatron.py --quiet"
+build_cmd = ""
+build_dir = "./docker/"
+image_prefix = "infradev-megatron"
+
+[inference]
+# Three-tier environment for the evaluation container. Only the keys declared in
+# config/config.py DEFAULTS["inference"] survive loading — anything else here is
+# dropped silently, so add to DEFAULTS first when extending this section.
+#
+# L1 = thin NGC image (torch/CUDA toolchain, no venv), L2 = this shared volume
+# (venvs + uv cache), L3 = per-PR `uv pip install -e .` into /workspace/code.
+# Rebuilding L2 from scratch per PR cost ~20 min of wheel resolution; the volume
+# turns that into a hardlink-from-cache populate on a key hit.
+shared_uv_cache = true
+# Mounted at /data. NOTE: this volume is paired with a specific L1 image — the
+# venvs' pyvenv.cfg records the base interpreter's absolute path, so migrating
+# one without the other yields venvs that import but carry the wrong ABI.
+shared_uv_cache_volume = "infradev-megatron-env"
+env_plan_builder = "python3 src/build/build_megatron.py"
+# The real runtime, same file vLLM uses. It must be self-contained: every entry point
+# bind-mounts this ONE path to /opt/infradev/megatron_venv.sh, so a script that sources
+# a sibling out of its own directory dies in the container. That is what happened when
+# megatron_venv.sh became a wrapper around persistent_venv.sh and the mounts were not
+# updated -- `persistent_venv.sh: No such file or directory`, on every Megatron sandbox,
+# certification and scoring run. persistent_venv.sh defines megatron_venv_prepare itself.
+env_plan_runtime = "src/common/persistent_venv.sh"
+source_pythonpath = "/workspace/code"
+agent_source_pythonpath = "/workspace"
+env_manifest_files = ["pyproject.toml", "uv.lock"]
+# Reuse /data/venvs/<venv_key> across PRs. The key is content-addressed over the
+# build recipe + resolved deps (emitted by build_megatron.py), so a PR that
+# changes pyproject/uv.lock or the recipe naturally lands on a fresh venv.
+persistent_venv_reuse = true
+# Required for Megatron: the venv must see NGC's prebuilt torch/triton/cuDNN
+# from L1 instead of resolving PyPI wheels that would shadow them.
+persistent_venv_system_site_packages = true
+
+[test]
+# Match Megatron's own CI: wrap pytest in torch.distributed.run with 8 ranks so
+# tests calling Utils.initialize_model_parallel(tp, pp, ep, ...) actually get a
+# real world_size and don't error at setup. Markers `not flaky and not
+# flaky_in_dev` exclude only the tests Megatron itself declares
+# non-deterministic (it registers both the LTS and the DEV variant in
+# pyproject.toml). `experimental` is deliberately NOT excluded: it marks
+# feature immaturity, not test flakiness, so filtering it silently drops the
+# newest features' tests -- exactly what this benchmark is meant to measure.
+# `--maxfail=0` overrides whatever the repo's pytest inifile sets so a single
+# setup failure cannot abort the whole run. The rank-aware conftest hook
+# injected by run_check.sh ensures only rank 0 writes the json-report file.
+#
+# When test_buckets is non-empty, the trailing test path of test_cmd is
+# *replaced* per bucket (so the path here is just a placeholder/fallback for
+# single-bucket mode). Bucket-aware --ignore flags are auto-computed by
+# bucket_helper.py and inserted before the bucket path.
+test_cmd = "mkdir -p /workspace/torchrun_logs && python -m torch.distributed.run --standalone --nproc_per_node=8 --tee 0:3 --redirects 3 --log-dir /workspace/torchrun_logs -m pytest -vs --timeout=300 --tb=short --json-report --continue-on-collection-errors --maxfail=0 -m 'not flaky and not flaky_in_dev' tests/unit_tests/"
+
+# Per-bucket sharding mirrors Megatron-LM's own JET/SLURM bucket layout
+# (see tests/test_utils/recipes/h100/unit-tests.yaml in Megatron-LM).
+# Each bucket runs as an independent torch.distributed.run + pytest invocation
+# so that a NCCL deadlock / SIGABRT in one bucket only loses that bucket's
+# results; siblings continue. Parent buckets auto-exclude their children via
+# --ignore= flags computed by src/evaluate/bucket_helper.py.
+#
+# Order matters only for readability; bucket_helper computes ignores from the
+# full list. Single files (.py) are leaf buckets and never have children.
+test_buckets = [
+    # Single-file high-priority buckets (Megatron official CI pulls these out)
+    "tests/unit_tests/test_model_configs.py",
+    #"tests/unit_tests/test_fp8_param.py",
+    #"tests/unit_tests/dist_checkpointing/test_optimizer.py",
+    #"tests/unit_tests/dist_checkpointing/models/test_moe_experts.py",
+    # Sub-directory buckets
+    #"tests/unit_tests/pipeline_parallel/",
+    #"tests/unit_tests/models/",
+    #"tests/unit_tests/data/",
+    #"tests/unit_tests/dist_checkpointing/models/",
+    #"tests/unit_tests/dist_checkpointing/",
+    #"tests/unit_tests/transformer/moe/",
+    #"tests/unit_tests/transformer/",
+    #"tests/unit_tests/distributed/megatron_fsdp/",
+    #"tests/unit_tests/inference/",
+    # Catch-all: everything not covered by the above (a2a_overlap, fusions,
+    # optimizer, post_training, resharding, rl, ssm, tensor_parallel,
+    # tokenizers, utils, distributed/{everything except megatron_fsdp}, etc.)
+    #"tests/unit_tests/",
+]
+
+# File-level ignores. These are KNOWN-bad tests that consistently SIGABRT.
+# With per-bucket sharding, the cascade is limited to one bucket — but the
+# known-bad files still kill their host bucket entirely (losing siblings).
+# Adding them here lets the host bucket finish cleanly without the bad test.
+test_ignore = [
+    # Out of scope.
+    "tests/functional_tests",
+    # Observed to deadlock at 8 ranks for the [1-4-2-1] parametrization: an
+    # ALLREDUCE never matches across ranks, the 600 s NCCL watchdog fires, and
+    # the SIGABRT takes down the whole dist_checkpointing/ bucket.
+    "tests/unit_tests/dist_checkpointing/test_layer_wise_optimizer.py",
+    # A failing parametrization in this file (originally a mamba-ssm ImportError)
+    # left the NCCL process group behind, and the next test's
+    # initialize_model_parallel deadlocked and aborted the whole bucket.
+    # Removing this entry widens the test denominator, so scores with and
+    # without it are not comparable.
+    "tests/unit_tests/inference/engines/test_dynamic_engine.py",
+]
+
+# Overall label-level timeout (single-bucket fallback only). For bucket mode,
+# the per-bucket timer bucket_timeout below applies; the total label wallclock
+# is bounded by len(buckets) × bucket_timeout.
+timeout = 28800
+
+# Per-bucket hard timeout. Each bucket is one directory or file, so 60 minutes
+# leaves ample slack over Megatron's own 30-minute CI limit.
+bucket_timeout = 3600
+
+# Stated explicitly rather than left to the DEFAULTS, which are empty/off so
+# that a project added later does not silently inherit an assertion that can
+# only fail for it. The other three test-layout keys (changed_test_root,
+# supplementary_subdir, conftest_path) already default to Megatron's values.
+import_sanity_module = "megatron"
+
+[gpu]
+min_gpus = 8
+min_memory_gb = 45
+
+[assets]
+# Datasets and tokenizers used by Megatron's unit tests, mounted at /opt/data.
+#
+# They must be provided up front: tests/unit_tests/conftest.py has a
+# session-scoped autouse fixture `ensure_test_data` that downloads
+# datasets.zip / tokenizers.zip from a GitHub release when /opt/data is empty.
+# Inside the grading container that path cannot succeed:
+#   1. upstream download_and_extract_asset(assets_dir: Path) receives a str from
+#      conftest, so `assets_dir / asset_name` raises TypeError regardless of
+#      network access;
+#   2. the request hangs on connect and is killed by test_cmd's --timeout=300.
+# Every test in the bucket then reports an error that looks like a real result,
+# so test_data_required = true: a missing directory is a hard error.
+#
+# Each entry can be:
+#   - an extracted directory -> -v <dir>:/opt/data:ro
+#   - a datasets.zip         -> -v <zip>:/tmp/datasets.zip:ro, extracted at start-up
+# The first entry that exists on the host wins. MEGATRON_TEST_DATA overrides
+# the list for a single run.
+#
+# Layout (both top-level names are hard-coded in the tests; do not flatten):
+#   /opt/data/datasets/...      <- contents of datasets.zip
+#   /opt/data/tokenizers/...    <- contents of tokenizers.zip
+# Build it with:
+#   mkdir -p /tmp/megatron-unit-test-data && cd /tmp/megatron-unit-test-data && \
+#     unzip -q -o /path/to/datasets.zip && unzip -q -o /path/to/tokenizers.zip
+test_data_paths = [
+    "/data/megatron-unit-test-data",
+    "/tmp/megatron-unit-test-data",
+]
+test_data_required = true

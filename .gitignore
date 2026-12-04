@@ -1,0 +1,25 @@
+# Run outputs
+/results/
+/dashboard/
+
+# Secrets
+.env
+!.env.example
+config/auth/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Website
+site/node_modules/
+site/dist/
+site/.astro/
