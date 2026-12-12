@@ -56,7 +56,10 @@ export default function Leaderboard({ models, cells, projects }: Props) {
                         )}
                       </span>
                       <div className="lb-model-meta">
-                        <div className="lb-model-name">{r.model.name}</div>
+                        <div className="lb-model-name">
+                          {r.model.name}
+                          <span className="badge effort">{r.model.effort}</span>
+                        </div>
                         <div className="muted small lb-model-sub">{r.model.provider} · {r.model.harness}</div>
                       </div>
                     </div>

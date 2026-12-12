@@ -73,6 +73,9 @@ table.data tr.clickable:hover td { background: var(--soft-2); cursor: pointer; }
 .badge.warn { border-color: #f5c16c; color: #9a6400; background: #fff8eb; }
 .badge.good { border-color: #a7e3c6; color: #107a4b; background: #effbf5; }
 .badge.bad { border-color: #f8b4ae; color: #b42318; background: #fff3f2; }
+/* Reasoning effort, shown wherever a model is named: two rows can be the same model at a different effort. */
+.badge.effort { margin-left: 6px; font-size: 0.68rem; font-weight: 500; letter-spacing: 0.02em; background: var(--soft); vertical-align: middle; }
+.badge.effort.lg { font-size: 0.8rem; padding: 2px 9px; margin-left: 0; }
 
 /* segmented control */
 .seg { display: inline-flex; border: 0.5px solid var(--line); border-radius: 999px; background: var(--surface); padding: 3px; gap: 2px; }

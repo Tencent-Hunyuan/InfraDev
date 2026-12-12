@@ -2,7 +2,7 @@
 import Base from "../../layouts/Base.astro";
 import ResolvedBadge from "../../components/ResolvedBadge.astro";
 import { cells, modelById, projectById, taskOf, type Cell } from "../../lib/data";
-import { fmtCost, fmtTime, fmtTokens } from "../../lib/metrics";
+import { fmtCost, fmtTime, fmtTokens, modelLabel } from "../../lib/metrics";
 import { providerLogo } from "../../lib/colors";
 import { url } from "../../lib/url";
 
@@ -15,7 +15,7 @@ const model = modelById[cell.model];
 const project = projectById[cell.project];
 const logo = providerLogo[model.provider];
 ---
-<Base title={`${model.name} on ${project.name} #${cell.pr}`} active="runs">
+<Base title={`${modelLabel(model)} on ${project.name} #${cell.pr}`} active="runs">
   <section class="narrow hero small-hero">
     <div class="small muted"><a class="link" href={url("/runs")}>Runs</a> / <a class="link" href={url(`/tasks/${task.id}`)}>{project.name} #{cell.pr}</a></div>
     <div class="run-title-row">
@@ -25,6 +25,7 @@ const logo = providerLogo[model.provider];
         </span>
       )}
       <h1 style="font-size:2rem">{model.name}</h1>
+      <span class="badge effort lg">{model.effort}</span>
     </div>
     <p class="lede">{task.title}</p>
     <div><ResolvedBadge resolved={cell.resolved} kind={cell.kind} timedOut={cell.timed_out} /></div>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fmtCost, fmtTime, leaderboard, type Model, type SlimCell } from "../lib/metrics";
+import { fmtCost, fmtTime, leaderboard, modelLabel, type Model, type SlimCell } from "../lib/metrics";
 import { modelColor, providerLogo } from "../lib/colors";
 import { url } from "../lib/url";
 
@@ -55,7 +55,7 @@ export default function ParetoFrontier({ models, cells, projects }: Props) {
   const raw = leaderboard(models, cells, project)
     .map((r) => ({
       id: r.model.id,
-      name: r.model.name,
+      name: modelLabel(r.model),
       logo: providerLogo[r.model.provider],
       x: axis === "cost" ? r.meanCost : r.meanTime != null ? r.meanTime / 60 : null,
       y: r.resolvedPct,
