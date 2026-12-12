@@ -1,5 +1,19 @@
 [
  {
+  "id": "gpt-6-2-sol-max",
+  "name": "GPT-6.2 Sol",
+  "provider": "OpenAI",
+  "harness": "codex",
+  "effort": "max"
+ },
+ {
+  "id": "hy4-high",
+  "name": "HY4",
+  "provider": "Tencent",
+  "harness": "opencode",
+  "effort": "high"
+ },
+ {
   "id": "gpt-6-sol-xhigh",
   "name": "GPT-6 Sol",
   "provider": "OpenAI",

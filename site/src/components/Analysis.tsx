@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { leaderboard, type Model, type SlimCell, type SlimTask } from "../lib/metrics";
+import { leaderboard, modelLabel, type Model, type SlimCell, type SlimTask } from "../lib/metrics";
 import { providerLogo } from "../lib/colors";
 import { url } from "../lib/url";
 
@@ -49,11 +49,12 @@ export default function Analysis({ models, cells, tasks, projects }: Props) {
                     <img className="provider-icon-xs" src={url(providerLogo[m.provider])} alt={m.provider} width={14} height={14} />
                   )}
                   {m.name}
+                  <span className="badge effort">{m.effort}</span>
                 </th>
                 {cols.map((t) => {
                   const c = byKey[`${t.id}|${m.id}`];
                   if (!c) return <td key={t.id}>—</td>;
-                  const title = `${m.name} · ${t.project_name} #${t.pr} · ${c.resolved ? "resolved" : "unresolved"}`;
+                  const title = `${modelLabel(m)} · ${t.project_name} #${t.pr} · ${c.resolved ? "resolved" : "unresolved"}`;
                   return (
                     <td key={t.id} className={c.resolved ? "solved" : ""}>
                       <a href={url(`/runs/${c.id}`)} title={title} aria-label={title}>

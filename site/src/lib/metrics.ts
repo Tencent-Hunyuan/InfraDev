@@ -8,6 +8,9 @@ export type SlimCell = {
 };
 export type SlimTask = { id: string; project: string; project_name: string; pr: number; title: string };
 
+// Two models can differ only in reasoning effort, so chart labels carry it too.
+export const modelLabel = (m: Model) => `${m.name} (${m.effort})`;
+
 export const mean = (xs: (number | null | undefined)[]) => {
   const v = xs.filter((x): x is number => typeof x === "number" && Number.isFinite(x));
   return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
